@@ -39,12 +39,11 @@ pip install -r requirements.txt
 
 ## Tests and CI gates
 
-There are no tests and no CI. With the venv active, from the repo root:
+The [Python checks workflow](.github/workflows/ci.yml) compiles `lib` and `m7` and runs pytest on each pull request's head commit. The checks don't need an API key.
 
-```bash
-python -m py_compile m7/*.py lib/*.py
-python3 -m m7.run --help
-```
+To repeat the checks locally, [create and activate the venv](#setup-from-a-fresh-clone) and run the workflow's `run` steps from the repo root. The install step includes pytest and PyYAML, which aren't runtime dependencies.
+
+For a local CLI smoke test, run `python3 -m m7.run --help`.
 
 This checks the data and pair steps and makes no LLM calls (not run here: needs `TS_API_KEY`):
 
@@ -54,7 +53,7 @@ python3 -m m7.run --exchange us --pairs-only --pairs 10 --start-year 2024 --end-
 
 ## How changes ship
 
-Merging to `main` builds and deploys nothing: no CI, no package, no release. No code writes `README.md` or `RESULTS.md`; their numbers are edited by hand from run outputs.
+Merging to `main` doesn't build or deploy anything. No code writes `README.md` or `RESULTS.md`. Edit their numbers by hand from run outputs.
 
 ## Gotchas
 
