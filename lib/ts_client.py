@@ -1,8 +1,6 @@
-"""TradingStudio data provider. Used by default in backtest scripts.
+"""Client for TradingStudio's SQL execution API.
 
-Thin client for TradingStudio's SQL execution API. Backtest scripts
-call fetch_data() which uses this client internally. To swap data
-sources, replace fetch_data() in each script. See README.md.
+The M7 data pipeline uses TradingStudio.query() to fetch parquet data.
 
 Usage:
 

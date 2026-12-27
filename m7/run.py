@@ -22,7 +22,7 @@ import json
 import os
 import sys
 import time
-from datetime import date, datetime
+from datetime import datetime
 from pathlib import Path
 
 from .config import (
@@ -76,7 +76,7 @@ def parse_args():
     parser.add_argument("--pairs-file", type=str, default=None,
                         help="Use existing pairs.json (skip data fetch + pair generation)")
     parser.add_argument("--resume", type=str, default=None,
-                        help="Resume a previous run from output directory")
+                        help="Reuse saved settings and pairs, retrying failed calls")
     parser.add_argument("--evaluate", type=str, default=None,
                         help="Evaluate an existing run (no new LLM calls)")
 
@@ -93,10 +93,43 @@ def parse_args():
     return parser.parse_args()
 
 
+def _run_config(args, output_dir):
+    """Use the original experiment settings for every phase of a resumed run."""
+    config_path = output_dir / "config.json"
+    config = {
+        "exchange": args.exchange,
+        "exchanges": EXCHANGE_PRESETS[args.exchange],
+        "model": args.model,
+        "prompt_variant": args.prompt,
+        "pairs_per_rebalance": args.pairs,
+        "start_year": args.start_year,
+        "end_year": args.end_year,
+        "rebalance_frequency": REBALANCE_FREQUENCY,
+        "thinking_tokens": args.thinking_tokens,
+        "effort": args.effort,
+    }
+    if args.resume:
+        try:
+            saved = json.loads(config_path.read_text())
+        except (OSError, ValueError) as exc:
+            raise SystemExit(f"Can't resume from {config_path}: {exc}") from exc
+        if not isinstance(saved, dict):
+            raise SystemExit(f"Can't resume: expected an object in {config_path}")
+        missing = config.keys() - saved.keys()
+        if missing:
+            raise SystemExit(f"Can't resume: {config_path} lacks {', '.join(sorted(missing))}")
+        return saved
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    config["timestamp"] = datetime.now().isoformat()
+    if not config_path.exists():
+        with open(config_path, "w") as f:
+            json.dump(config, f, indent=2)
+    return config
+
+
 def main():
     args = parse_args()
-
-    exchanges = EXCHANGE_PRESETS[args.exchange]
 
     # Handle evaluate-only mode
     if args.evaluate:
@@ -115,43 +148,29 @@ def main():
         output_dir = f"outputs/runs/{timestamp}_{args.exchange}_{args.model}_{args.prompt}{thinking_suffix}{effort_suffix}"
 
     output_dir = Path(output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
-
-    # Save run config
-    config = {
-        "exchange": args.exchange,
-        "exchanges": exchanges,
-        "model": args.model,
-        "prompt_variant": args.prompt,
-        "pairs_per_rebalance": args.pairs,
-        "start_year": args.start_year,
-        "end_year": args.end_year,
-        "rebalance_frequency": REBALANCE_FREQUENCY,
-        "thinking_tokens": args.thinking_tokens,
-        "effort": args.effort,
-        "timestamp": datetime.now().isoformat(),
-    }
-    config_path = output_dir / "config.json"
-    if not config_path.exists():
-        with open(config_path, "w") as f:
-            json.dump(config, f, indent=2)
+    config = _run_config(args, output_dir)
+    exchanges = config["exchanges"]
+    model = config["model"]
+    prompt = config["prompt_variant"]
+    start_year, end_year = config["start_year"], config["end_year"]
+    pairs_per_date = config["pairs_per_rebalance"]
 
     print("=" * 65)
     print("  M7 PAIRWISE COMPARISON")
-    print(f"  Exchange: {args.exchange} ({', '.join(exchanges)})")
-    print(f"  Model: {args.model} | Prompt: {args.prompt}")
-    print(f"  Period: {args.start_year}-{args.end_year} | Pairs/date: {args.pairs}")
+    print(f"  Exchange: {config['exchange']} ({', '.join(exchanges)})")
+    print(f"  Model: {model} | Prompt: {prompt}")
+    print(f"  Period: {start_year}-{end_year} | Pairs/date: {pairs_per_date}")
     print(f"  Output: {output_dir}")
     print("=" * 65)
 
     t0 = time.time()
 
-    if args.pairs_file:
+    pairs_path = output_dir / "pairs.json"
+    pairs_file = pairs_path if args.resume and pairs_path.exists() else args.pairs_file
+    if pairs_file:
         # Skip data fetch + pair generation, use existing pairs
         print("\nPhase 1-2: Loading pairs from file...")
-        all_pairs = load_pairs(args.pairs_file)
-        # Copy pairs file into output dir
-        pairs_path = output_dir / "pairs.json"
+        all_pairs = load_pairs(pairs_file)
         if not pairs_path.exists():
             save_pairs(all_pairs, output_dir)
         data_time = 0
@@ -160,7 +179,7 @@ def main():
         # Phase 1: Fetch and cache data
         print("\nPhase 1: Data pipeline...")
         con = fetch_and_cache(
-            exchanges, args.start_year, args.end_year,
+            exchanges, start_year, end_year,
             api_key=args.api_key, verbose=args.verbose,
         )
         data_time = time.time() - t0
@@ -170,24 +189,18 @@ def main():
         print("\nPhase 2: Generating pairs...")
         t1 = time.time()
 
-        pairs_path = output_dir / "pairs.json"
-        if pairs_path.exists() and args.resume:
-            print("  Loading existing pairs...")
-            all_pairs = load_pairs(pairs_path)
-        else:
-            rebalance_dates = generate_rebalance_dates(
-                args.start_year, args.end_year, REBALANCE_FREQUENCY
+        rebalance_dates = generate_rebalance_dates(
+            start_year, end_year, config["rebalance_frequency"]
+        )
+        all_pairs = []
+        for d in rebalance_dates:
+            pairs = generate_pairs(
+                con, d, exchanges, n_pairs=pairs_per_date,
+                verbose=args.verbose,
             )
-            all_pairs = []
-            for d in rebalance_dates:
-                pairs = generate_pairs(
-                    con, d, exchanges, n_pairs=args.pairs,
-                    verbose=args.verbose,
-                )
-                all_pairs.extend(pairs)
+            all_pairs.extend(pairs)
 
-            save_pairs(all_pairs, output_dir)
-
+        save_pairs(all_pairs, output_dir)
         pairs_time = time.time() - t1
         con.close()
 
@@ -211,10 +224,10 @@ def main():
         return
 
     # Phase 3: Run LLM
-    print(f"\nPhase 3: Running {args.model}...")
+    print(f"\nPhase 3: Running {model}...")
     t2 = time.time()
-    runner = LLMRunner(args.model, args.prompt, output_dir, verbose=args.verbose,
-                       thinking_tokens=args.thinking_tokens, effort=args.effort)
+    runner = LLMRunner(model, prompt, output_dir, verbose=args.verbose,
+                       thinking_tokens=config["thinking_tokens"], effort=config["effort"])
     llm_results = runner.run(all_pairs)
     llm_time = time.time() - t2
     print(f"  LLM completed in {llm_time:.0f}s")
@@ -225,7 +238,8 @@ def main():
 
     # Phase 5: Evaluate
     print("\nPhase 5: Evaluating...")
-    summary = evaluate_run(all_pairs, llm_results, baseline_results)
+    # Include every attempt in cost and latency, as --evaluate does.
+    summary = evaluate_run(all_pairs, runner.calls, baseline_results)
     save_summary(summary, output_dir)
 
     # Save results

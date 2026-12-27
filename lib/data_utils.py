@@ -1,6 +1,5 @@
 """Shared data loading utilities for backtesting.
 
-Extracted from qarp/backtest.py and piotroski/backtest.py to avoid duplication.
 Handles API queries, DuckDB loading, price lookups, and rebalance date generation.
 
 Usage:

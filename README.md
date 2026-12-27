@@ -81,9 +81,17 @@ python3 -m m7.run --exchange us --model claude-sonnet --prompt v1_direct
 
 ### Resume a previous run
 
+Use the directory from the original run's `Output` line. This example continues a run started with `--output outputs/runs/haiku-test`.
+
 ```bash
-python3 -m m7.run --resume outputs/runs/<run_dir>
+python3 -m m7.run --resume outputs/runs/haiku-test
 ```
+
+The settings in `config.json` take precedence over experiment flags. If the file is missing or incomplete, the command stops before making any calls.
+
+Resume skips pairs with a successful pick. It retries failed calls and responses without a usable pick, appending each attempt to `llm_calls.jsonl`.
+
+When `pairs.json` exists in the run directory, resume uses it without fetching data or requiring `TS_API_KEY`. If the run stopped before saving pairs, supply the original `--pairs-file` or provide a TradingStudio key to generate pairs with the saved settings.
 
 ### Reuse pairs from another run (skip data loading)
 
@@ -118,7 +126,7 @@ python3 -m m7.analyze outputs/runs/<run1> outputs/runs/<run2> outputs/runs/<run3
 | `--effort` | Effort level for Claude CLI: low, medium, high |
 | `--pairs-file` | Skip data loading, reuse existing pairs.json |
 | `--pairs-only` | Generate pairs and exit (no LLM calls) |
-| `--resume` | Resume a previous run from output directory |
+| `--resume` | Reuse the run's settings and pairs and retry failed calls |
 | `--evaluate` | Re-evaluate an existing run (no new LLM calls) |
 
 ## Project Structure
@@ -144,7 +152,9 @@ llm-backtest-bench/
         ├── config.json
         ├── pairs.json
         ├── llm_calls.jsonl
-        └── summary.json
+        ├── results.json
+        ├── summary.json
+        └── report.md    # Written by m7.analyze for a single run
 ```
 
 ## Baselines

@@ -233,9 +233,11 @@ def evaluate_run(pairs, llm_results, baseline_results):
     )
     parse_errors = sum(1 for r in llm_results if r.get("parse_error"))
 
+    # An early failed attempt may lack model metadata.
+    metadata = next((r for r in llm_results if "model" in r and "prompt_variant" in r), {})
     summary = {
-        "model": llm_results[0]["model"] if llm_results else None,
-        "prompt_variant": llm_results[0]["prompt_variant"] if llm_results else None,
+        "model": metadata.get("model"),
+        "prompt_variant": metadata.get("prompt_variant"),
         "n_pairs": n_total,
         "accuracy": {
             "overall": round(accuracy, 4),

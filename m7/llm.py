@@ -38,7 +38,7 @@ class LLMRunner:
     """Runs LLM calls via claude CLI with logging and resumability.
 
     Uses `claude --print` to call models without needing an API key.
-    Logs every call to a JSONL file. On resume, skips completed pair_ids.
+    Logs every call to a JSONL file. On resume, skips pairs with a successful pick.
     """
 
     def __init__(self, model_key, prompt_variant, output_dir, verbose=False,
@@ -60,23 +60,20 @@ class LLMRunner:
         self.log_path = self.output_dir / "llm_calls.jsonl"
         self.output_dir.mkdir(parents=True, exist_ok=True)
 
-        # Load completed pair_ids for resume
-        self.completed = {}
-        if self.log_path.exists():
-            with open(self.log_path) as f:
-                for line in f:
-                    try:
-                        entry = json.loads(line)
-                        self.completed[entry["pair_id"]] = entry
-                    except (json.JSONDecodeError, KeyError):
-                        continue
-            if self.verbose:
-                print(f"  Resuming: {len(self.completed)} pairs already completed")
+        self.calls = load_llm_results(self.log_path) if self.log_path.exists() else []
+        self.completed = {
+            entry["pair_id"]: entry for entry in self.calls
+            if not entry.get("error") and not entry.get("parse_error")
+            and entry.get("pick") in ("X", "Y")
+        }
+        if self.verbose and self.calls:
+            print(f"  Resuming: {len(self.completed)} pairs already completed")
 
     def run(self, pairs):
         """Run LLM on all pairs, skipping completed ones.
 
-        Returns list of result dicts.
+        Returns one result per pair. self.calls also includes previous failed
+        attempts for cost and latency calculations.
         """
         results = list(self.completed.values())
         remaining = [p for p in pairs if p["pair_id"] not in self.completed]
@@ -88,12 +85,18 @@ class LLMRunner:
         for i, pair in enumerate(remaining):
             result = self._call_claude(pair)
             results.append(result)
+            self.calls.append(result)
 
-            with open(self.log_path, "a") as f:
-                f.write(json.dumps(result) + "\n")
+            with self.log_path.open("a+b") as f:
+                # An interruption can leave the last record without a newline.
+                if i == 0 and f.tell():
+                    f.seek(-1, os.SEEK_END)
+                    if f.read(1) != b"\n":
+                        f.write(b"\n")
+                f.write(json.dumps(result).encode() + b"\n")
 
             if self.verbose and (i + 1) % 10 == 0:
-                cost_so_far = sum(r.get("cost_usd", 0) for r in results)
+                cost_so_far = sum(r.get("cost_usd", 0) for r in self.calls)
                 print(f"    {i + 1}/{len(remaining)} done, "
                       f"${cost_so_far:.4f} total cost")
 
@@ -216,7 +219,9 @@ def load_llm_results(path):
     with open(path) as f:
         for line in f:
             try:
-                results.append(json.loads(line))
+                entry = json.loads(line)
+                if isinstance(entry, dict) and "pair_id" in entry:
+                    results.append(entry)
             except json.JSONDecodeError:
                 continue
     return results

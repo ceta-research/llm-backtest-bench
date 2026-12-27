@@ -59,11 +59,7 @@ Merging to `main` doesn't build or deploy anything. No code writes `README.md` o
 
 - `m7/llm.py` runs `claude` with `cwd` set to `~/.m7-runner` (`CLI_RUNNER_DIR`), so benchmark calls load that folder's persona and never this file. Keep `CLI_RUNNER_DIR` and the `cwd=` argument as they are.
 - If `~/.m7-runner` is missing, every LLM call fails and is logged as an error.
-- `--resume` reads nothing back from the run's `config.json`. Pass the original `--model`, `--prompt`, `--thinking-tokens` and `--effort` again, or the remaining pairs run on the defaults. The README's resume example omits them.
-- `--resume` treats every pair in `llm_calls.jsonl` as done, failed calls included. Delete the error lines to retry those pairs.
-- Without `--pairs-file`, `--resume` runs the data step again for the `--exchange` and year flags given (default US, 2015 to 2025) and needs `TS_API_KEY`. `--resume <run_dir> --pairs-file <run_dir>/pairs.json` skips it.
+- See [Resume a previous run](README.md#resume-a-previous-run) for how `--resume` uses saved settings and retries failed calls. Keep the full log for cost and latency calculations.
 - The cache in `data/` expires after 24 hours (`CACHE_MAX_AGE_HOURS` in `m7/data.py`), and a later run fetches everything again. The README's "Data" section gives the sizes.
 - `model_id` in `m7/config.py` is only a label in the results. The CLI gets the alias `haiku`, `sonnet` or `opus`, so the model called is whatever the installed CLI maps that alias to.
 - `BLOG_POST.md` and `REDDIT_POST.md` are post drafts that quote the M7 numbers. Update them only when asked.
-- The `lib/` docstrings describe strategy folders (`qarp/`, `piotroski/`), a `fetch_data()` and a `METHODOLOGY.md` that aren't in this repo.
-- `.venv/` isn't in `.gitignore`. Keep it out of commits.
