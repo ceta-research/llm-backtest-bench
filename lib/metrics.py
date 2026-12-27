@@ -14,8 +14,6 @@ Usage:
     )
     print(result["portfolio"]["cagr"])   # e.g. 0.0996
     print(result["comparison"]["sharpe_ratio"])  # e.g. 0.523
-
-See METHODOLOGY.md for formula definitions and interpretation guides.
 """
 
 import math

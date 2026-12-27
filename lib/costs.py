@@ -1,7 +1,6 @@
 """Transaction cost models for backtesting.
 
 Size-tiered costs based on market capitalization (default).
-See METHODOLOGY.md Section 5 for rationale and alternatives.
 
 Usage:
     from costs import tiered_cost, apply_costs

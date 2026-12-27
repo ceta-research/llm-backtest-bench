@@ -1,7 +1,6 @@
 """Shared CLI utilities for backtest scripts.
 
 Common argument parsing, exchange presets, output formatting, and result saving.
-Used by all strategy backtests (qarp/, piotroski/, low-pe/, etc.).
 
 Usage:
     from cli_utils import add_common_args, resolve_exchanges, save_results
